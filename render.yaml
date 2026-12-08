@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: benchprint
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 4 --timeout 180 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    envVars:
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CREATOR_CODE
+        sync: false
+      - key: PROJECT_REPO
+        sync: false
+      - key: GITHUB_STORAGE_TOKEN
+        sync: false
+      - key: PROJECT_BRANCH
+        value: main

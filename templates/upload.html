@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}New project · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page narrow"><a class="back" href="{{ url_for('home') }}">← Project shelf</a><div class="eyebrow">Maker workspace</div><h1>Share a build.</h1><p>Photos, files, and the print notes you wish every model came with.</p>
+<form method="post" enctype="multipart/form-data" class="panel stack"><input type="hidden" name="csrf" value="{{ csrf() }}">
+{% if error %}<p class="error" role="alert">{{ error }} You may need to reselect your files.</p>{% endif %}
+<div class="field-row"><label>Project name<input name="title" maxlength="90" value="{{ form.get('title','') }}" required placeholder="e.g. TRX-4 trail toolbox"></label><label>Maker name<input name="maker" maxlength="50" value="{{ form.get('maker','') }}" required placeholder="Name or handle"></label></div>
+<div class="field-row"><label>Category<select name="category" required>{% for category in categories %}<option{% if form.get('category') == category %} selected{% endif %}>{{ category }}</option>{% endfor %}</select></label><label>License<select name="license" required>{% for license in licenses %}<option{% if form.get('license') == license %} selected{% endif %}>{{ license }}</option>{% endfor %}</select></label></div>
+<label>Project notes<textarea name="description" rows="5" maxlength="3000" placeholder="What is it? What does it fit? Anything to watch for during assembly?" required>{{ form.get('description','') }}</textarea></label>
+<label>Material <small>optional</small><input name="material" maxlength="50" value="{{ form.get('material','') }}" placeholder="e.g. PETG"></label>
+<label>Print settings <small>optional</small><textarea name="settings" rows="3" maxlength="600" placeholder="e.g. 0.2 mm, 4 walls, no supports">{{ form.get('settings','') }}</textarea></label>
+<label class="picker">Model files<input type="file" name="models" multiple required accept=".stl,.3mf,.step,.stp,.obj,.f3d,.scad,.zip,.fcstd"><small>1–8 files. 20 MB each, 40 MB total per project. STL, 3MF, STEP, OBJ, F3D, SCAD, FCStd or ZIP.</small></label>
+<label class="picker">Build photos <small>optional</small><input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp"><small>Up to 4 JPG, PNG or WebP photos, 8 MB each. The first becomes the cover. For an iPhone HEIC photo, export it as JPG first.</small></label>
+<label class="check"><input type="checkbox" name="public" value="yes" required{% if form.get('public') %} checked{% endif %}>I have permission to publish these files and photos. Anyone can view and download them.</label>
+<button type="submit" class="button">Publish project ↗</button>
+</form></section>{% endblock %}

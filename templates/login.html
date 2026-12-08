@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Creator sign-in · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page narrow"><a class="back" href="{{ url_for('home') }}">← Project shelf</a><div class="eyebrow">Creator access</div><h1>Back to the bench.</h1>
+{% if ready %}<p>Use your creator code to publish a project. Browsing and downloads don’t require a code.</p>
+<form class="panel stack" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}<label>Creator code<input type="password" name="code" autocomplete="current-password" maxlength="256" required></label><button type="submit" class="button">Sign in ↗</button></form>
+{% else %}<div class="panel"><h2>Uploads aren’t open yet.</h2><p>The site owner needs to connect project storage and set a creator code. You can still browse any published projects.</p></div>{% endif %}
+</section>{% endblock %}
