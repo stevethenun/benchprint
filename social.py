@@ -16,9 +16,9 @@ from flask import Blueprint, abort, current_app, g, redirect, render_template, r
 from werkzeug.security import check_password_hash, generate_password_hash
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_]{2,23}")
-THEMES = ("shop-lime", "blueprint", "hot-end", "lavender")
+THEMES = ("shop-lime", "blueprint", "hot-end", "lavender", "blue-green")
 PRINTERS = {
-    "Creality K2": "enclosed", "Creality K2 Plus":"enclosed", "Creality K1 Max":"enclosed",
+    "Creality K2": "enclosed", "Creality K2 Combo":"k2-combo", "Creality K2 Plus":"enclosed", "Creality K1 Max":"enclosed",
     "Creality Ender-3":"open", "Bambu Lab P1S":"enclosed", "Bambu Lab X1 Carbon":"enclosed",
     "Bambu Lab A1":"open", "Bambu Lab A1 mini":"open", "Prusa MK4S":"open",
     "Prusa CORE One":"enclosed", "Elegoo Saturn":"resin", "Other":"open"
@@ -148,14 +148,20 @@ class DB:
         if updated.rowcount != 1:
             abort(429, description="The project's download budget has been reached for this month.")
 
-    def create_member(self, username, password, owner=False):
+    def create_member(self, username, password, owner=False, starter=False):
         hashed = generate_password_hash(password)
         with self.transaction(serialize=True) as sql:
             if owner and sql("SELECT 1 FROM members WHERE role='owner'").fetchone():
                 return False
-            changed = sql("INSERT INTO members(username, secret_hash, display_name, role) VALUES(?,?,?,?) "
-                          "ON CONFLICT DO NOTHING", (username, hashed, username, "owner" if owner else "member"))
-            return changed.rowcount == 1
+            starter = owner and starter
+            changed = sql("INSERT INTO members(username,secret_hash,display_name,role,theme) VALUES(?,?,?,?,?) "
+                          "ON CONFLICT DO NOTHING", (username,hashed,"Steve" if starter else username,
+                           "owner" if owner else "member","blue-green" if starter else "shop-lime"))
+            created = changed.rowcount == 1
+            if created and starter:
+                sql("INSERT INTO printers(id,username,model,nickname,color,illustration) VALUES(?,?,?,?,?,?)",
+                    (secrets.token_hex(10),username,"Creality K2 Combo","","blue-green","k2-combo"))
+            return created
 
     def list(self, member=None, offset=0, limit=None):
         with self.transaction() as sql:
@@ -267,6 +273,7 @@ def setup(app, db, csrf_check, photo_encoder):
                 abort(503)
             return render_template("error.html", title="The shop is setting up",
                                    detail="You can join once the owner activates the shop."),503
+        starter = owner and current_app.config["OWNER_PROFILE_PRESET"] == "k2-blue-green"
         error = None
         if request.method == "POST":
             csrf_check()
@@ -284,13 +291,13 @@ def setup(app, db, csrf_check, photo_encoder):
                     error = "Use 3–24 letters, numbers or underscores. Start with a letter or number."
                 elif not 12 <= len(password) <= 128 or password != request.form.get("repeat"):
                     error = "Use 12–128 characters and make sure both passwords match."
-                elif not db.create_member(username,password,owner=owner):
+                elif not db.create_member(username,password,owner=owner,starter=starter):
                     error = "That username isn't available."
                 else:
                     session.clear()
                     session["member"] = username
                     return redirect(url_for("social.profile", username=username),code=303)
-        return render_template("join.html", owner=owner, owner_name=owner_name, error=error), 400 if error else 200
+        return render_template("join.html", owner=owner, owner_name=owner_name, starter=starter, error=error), 400 if error else 200
 
     @web.route("/sign-in", methods=["GET","POST"])
     def signin():

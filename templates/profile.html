@@ -9,7 +9,7 @@
 </div>
 <div class="eyebrow garage-label">Printer garage / {{ printers|length }} in the shop</div>
 {% if printers %}<div class="garage">{% for p in printers %}<article class="printer-frame theme-{{ p.color }}">
-{% if p.has_photo %}<img loading="lazy" src="{{ url_for('social.printer_photo',key=p.id) }}" alt="{{ p.model }} owner photo">{% else %}<img loading="lazy" src="{{ url_for('static',filename='printer-' + p.illustration + '.svg') }}" alt="Illustration of a {{ p.illustration }} printer">{% endif %}
+{% if p.has_photo %}<img loading="lazy" src="{{ url_for('social.printer_photo',key=p.id) }}" alt="{{ p.model }} owner photo">{% else %}<img loading="lazy" src="{{ url_for('static',filename='printer-' + p.illustration + '.svg') }}" alt="Printer illustration for {{ p.model }}">{% endif %}
 <div><b>{{ p.model }}</b>{% if p.nickname %}<small>“{{ p.nickname }}”</small>{% endif %}{% if not p.has_photo %}<small>Stock illustration</small>{% endif %}
 {% if member and member.username == maker.username %}<form action="{{ url_for('social.remove_printer',key=p.id) }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="text" type="submit">Remove printer</button></form>{% endif %}</div></article>{% endfor %}</div>
 {% else %}<p>No printers on this bench yet.</p>{% endif %}

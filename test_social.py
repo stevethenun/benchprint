@@ -18,7 +18,8 @@ class SocialFlow(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.location = os.environ.get("BENCHPRINT_TEST_DATABASE") or "sqlite:" + self.dir.name + "/social.db"
         self.config = {"TESTING":True,"SECRET_KEY":"test-key","DATABASE_URL":self.location,
-                       "OWNER_USERNAME":"steve","OWNER_SETUP_CODE":OWNER_CODE}
+                       "OWNER_USERNAME":"steve","OWNER_SETUP_CODE":OWNER_CODE,
+                       "OWNER_PROFILE_PRESET":"k2-blue-green"}
         self.app = create_app(config=self.config)
         self.guest = self.app.test_client()
 
@@ -44,10 +45,15 @@ class SocialFlow(unittest.TestCase):
         self.assertEqual(self.post(self.guest,"/owner-setup",{"setup_code":"incorrect"}).status_code,403)
         self.assertEqual(self.get(self.guest,"/join").status_code,503)
         owner = self.register("steve",owner=True)
+        profile_owner=self.get(self.guest,"/makers/steve").text
+        self.assertIn("Creality K2 Combo",profile_owner)
+        self.assertIn("theme-blue-green",profile_owner)
+        self.assertNotIn("K2 Plus",profile_owner)
         self.assertEqual(self.post(self.guest,"/join",{"username":"steve","password":PW,"repeat":PW}).status_code,400)
         self.assertIn('href="/join"',self.get(self.guest,"/sign-in").text)
         self.assertEqual(self.get(self.guest,"/owner-setup").status_code,404)
         maker = self.register("kelly")
+        self.assertNotIn("Creality K2 Combo",self.get(self.guest,"/makers/kelly").text)
         self.assertEqual(self.get(maker,"/admin").status_code,403)
         self.assertEqual(self.post(maker,"/profile/edit",{
             "display_name":"Kelly Bench","bio":"I print RC scale parts.","theme":"blueprint"}).status_code,303)

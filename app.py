@@ -182,6 +182,7 @@ def create_app(store=None, config=None):
                       DATABASE_URL=os.environ.get("DATABASE_URL", ""),
                       OWNER_USERNAME=os.environ.get("OWNER_USERNAME","").strip().lower(),
                       OWNER_SETUP_CODE=os.environ.get("OWNER_SETUP_CODE",""),
+                      OWNER_PROFILE_PRESET=os.environ.get("OWNER_PROFILE_PRESET",""),
                       MAX_CONTENT_LENGTH=TOTAL_LIMIT + MIB,
                       MAX_FORM_MEMORY_SIZE=128_000, MAX_FORM_PARTS=40, SESSION_COOKIE_SECURE=True,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_NAME="benchprint")

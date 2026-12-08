@@ -2,6 +2,7 @@
 <section class="wrap page narrow"><a class="back" href="{{ url_for('home') }}">← Project feed</a><div class="eyebrow">{{ 'Private setup' if owner else 'New maker' }}</div><h1>{{ 'Claim the shop.' if owner else 'Grab a bench.' }}</h1>
 <p>{{ 'This link only works until the first owner account is created.' if owner else 'A public profile, a garage for your printers, and a place for your builds.' }}</p>
 <form class="panel stack" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if starter %}<p>Your profile starts with the Blue Green theme and a regular Creality K2 Combo in the garage. You can edit both after claiming the account.</p>{% endif %}
 {% if owner %}<label>Owner username<input name="owner_display" value="{{ owner_name }}" readonly></label><label>One-time setup code<input type="password" name="setup_code" autocomplete="off" maxlength="256" required></label>
 {% else %}<label>Username<input name="username" autocomplete="username" autocapitalize="none" pattern="[a-zA-Z0-9][a-zA-Z0-9_]{2,23}" maxlength="24" required><small>3–24 letters, numbers, or underscores. This will be public.</small></label>{% endif %}
 <label>Password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Use at least 12 characters.</small></label>

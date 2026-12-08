@@ -8,6 +8,7 @@ In **Render → BenchPrint → Environment**, set:
 - `DATABASE_URL`: the PostgreSQL connection string from the database provider. Use a direct, TLS-enabled connection; only the initial schema setup requires table creation privileges. Keep this string in Render, not GitHub or chat.
 - `SESSION_SECRET`: a long, random value; keep the existing value if this app is already deployed.
 - `OWNER_USERNAME`: the account name reserved for the owner (3–24 letters, numbers, or underscores, beginning with a letter or number).
+- `OWNER_PROFILE_PRESET`: optional. Set to `k2-blue-green` to prefill Steve’s blue/green profile and regular Creality K2 Combo at claim time.
 - `OWNER_SETUP_CODE`: a temporary, randomly generated passphrase of 24+ characters. Use it once at `/owner-setup` to choose the owner password. The setup URL closes after the account is claimed. Remove the setup code from Render after claiming the account.
 
 Use **Admin** to promote or demote existing accounts. Admins can moderate projects and comments, but cannot grant admin or owner access. At this stage there is no email collection or self-service password reset; save the password in a password manager. Public signup opens after the owner is set up.
