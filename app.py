@@ -20,9 +20,9 @@ CATEGORIES = ("RC & Scale", "Tools & Shop", "Home", "Toys & Games", "Other")
 LICENSES = ("Personal use only", "CC BY 4.0", "CC BY-SA 4.0", "CC0")
 MODELS = {".stl", ".3mf", ".step", ".stp", ".obj", ".f3d", ".scad", ".zip", ".fcstd"}
 MIB = 1024 * 1024
-FILE_LIMIT = 20 * MIB
+FILE_LIMIT = 50 * MIB
 PHOTO_LIMIT = 8 * MIB
-TOTAL_LIMIT = 40 * MIB
+TOTAL_LIMIT = 70 * MIB
 Image.MAX_IMAGE_PIXELS = 40_000_000
 TAG_RE = re.compile(r"benchprint-[a-z0-9-]{1,80}")
 ASSET_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,105}")
@@ -147,14 +147,15 @@ def clean_uploads(files, photos):
         name = f"{stem[:70] or 'model'}.{ext.lower()}"
         data = file.stream.read(FILE_LIMIT + 1)
         if not data or len(data) > FILE_LIMIT:
-            raise ValueError("Each project file must be non-empty and 20 MB or smaller.")
+            raise ValueError(f"{name} is larger than the {FILE_LIMIT // MIB} MB per-file limit." if data
+                             else f"{name} is empty. Choose a different file.")
         asset = f"model-{index}-{name}"
         names[asset] = name
         assets.append((asset, "application/octet-stream", data))
     for index, file in enumerate(images, 1):
         assets.append((f"photo-{index}.jpg", "image/jpeg", encode_photo(file)))
     if sum(len(x[2]) for x in assets) > TOTAL_LIMIT:
-        raise ValueError("The project must be 40 MB or smaller in total.")
+        raise ValueError(f"That selection exceeds the {TOTAL_LIMIT // MIB} MB limit per project.")
     return names, assets
 
 
@@ -218,7 +219,8 @@ def create_app(store=None, config=None):
 
     @app.context_processor
     def common():
-        return {"creator": creator(), "csrf": csrf, "categories": CATEGORIES, "licenses": LICENSES}
+        return {"creator": creator(), "csrf": csrf, "categories": CATEGORIES, "licenses": LICENSES,
+                "upload_limits": {"model":FILE_LIMIT//MIB,"photo":PHOTO_LIMIT//MIB,"total":TOTAL_LIMIT//MIB}}
 
     @app.after_request
     def headers(response):
@@ -357,7 +359,7 @@ def create_app(store=None, config=None):
 
     for code, message in {403: ("Not allowed", "Open the site and sign in before trying again."),
                           404: ("Project not found", "That page isn’t in the library."),
-                          413: ("Upload is too large", "Use a total upload size of 40 MB or less."),
+                          413: ("Upload is too large", f"Choose up to {TOTAL_LIMIT // MIB} MB total per project and no more than {FILE_LIMIT // MIB} MB per model file."),
                           429: ("Slow down a bit", "Try again in a few minutes."),
                           503: ("Temporarily unavailable", "Try again in a minute.")}.items():
         def error_handler(_err, code=code, message=message):

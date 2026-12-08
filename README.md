@@ -27,3 +27,5 @@ The test suite uses a local fixture by default. To test the production PostgreSQ
 
 ## Private workspace
 Signed-in owners and admins have a **Private workspace → New private project** route. Private projects stay out of the public feed, search, and all public profiles. Their pages, photos, models, and discussion require a current owner/admin role, including when someone has a direct URL. Public uploads are unchanged. Private access does not change any upload's license: only add materials you may share with the staff audience.
+
+The owner sees every BenchPrint account under **Admin**, with username/display-name search, role filters and per-account admin controls. Account data does not appear in this directory unless the viewer is the owner. Model uploads allow up to 50 MiB per file and 70 MiB total per project; photos still allow up to 8 MiB each. The upload form checks selected sizes before sending.

@@ -1,5 +1,22 @@
-{% extends "base.html" %}{% block title %}Owner controls · BenchPrint{% endblock %}{% block main %}
-<section class="wrap page narrow"><a class="back" href="{{ url_for('social.profile',username=member.username) }}">← My profile</a><div class="eyebrow">Owner only</div><h1>Run the shop.</h1><p>Admins can hide projects and remove comments. Only the owner can grant or revoke admin access.</p>
-<form class="stack panel" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<label>Existing maker username<input name="username" value="{{ request.args.get('username','')[:24] }}" maxlength="24" required></label><label>Role<select name="role"><option value="admin">Admin</option><option value="member">Member (remove admin access)</option></select></label><button type="submit" class="button">Save role</button></form>
-<section class="panel separated"><h2>Current admins</h2>{% if admins %}<ul>{% for a in admins %}<li><a href="{{ url_for('social.profile',username=a.username) }}">{{ a.display_name }} (@{{ a.username }})</a></li>{% endfor %}</ul>{% else %}<p>You haven’t added any admins yet.</p>{% endif %}</section></section>{% endblock %}
+{% extends "base.html" %}{% block title %}User directory · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page"><a class="back" href="{{ url_for('social.profile',username=member.username) }}">← My profile</a>
+<div class="eyebrow">Owner only</div><h1>User directory.</h1>
+<p>Admins can use the Private workspace and moderate comments and projects. Only you can change roles.</p>
+<form action="{{ url_for('social.admin') }}" method="get" class="search">
+<label>Search users<input type="search" name="q" maxlength="80" placeholder="Username or display name" value="{{ search }}"></label>
+<label>Role<select name="role"><option value="">All roles</option>{% for role in ('owner','admin','member') %}<option value="{{ role }}"{% if role == role_filter %} selected{% endif %}>{{ role|title }}</option>{% endfor %}</select></label>
+<button type="submit" class="button secondary">Filter</button>{% if search or role_filter %}<a href="{{ url_for('social.admin') }}">Clear</a>{% endif %}</form>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if changed_user %}<p role="status"><strong>@{{ changed_user.username }}</strong> is now a{{ 'n' if changed_user.role == 'admin' else '' }} {{ changed_user.role }}.</p>{% endif %}
+<div class="section-head"><h2>Accounts</h2><div class="counter">{{ filtered }} OF {{ total }}</div></div>
+{% if accounts %}<div class="account-rows" role="list" aria-label="All matching accounts">{% for account in accounts %}
+<article class="account-row" role="listitem"><div><strong><a href="{{ url_for('social.profile',username=account.username) }}">{{ account.display_name }}</a></strong><span class="fine">@{{ account.username }}</span></div>
+<div><span class="role-badge" data-role="{{ account.role }}">{{ account.role|title }}</span></div>
+<div>{% if account.role == 'owner' %}<span class="fine">Owner role is locked</span>{% else %}
+<form method="post" action="{{ url_for('social.admin',q=search,role=role_filter,page=page) }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="username" value="{{ account.username }}">
+<input type="hidden" name="role" value="{{ 'member' if account.role == 'admin' else 'admin' }}">
+<button type="submit" class="button secondary compact" aria-label="{{ 'Remove admin' if account.role == 'admin' else 'Make admin' }}: @{{ account.username }}">{{ 'Remove admin' if account.role == 'admin' else 'Make admin' }}</button></form>{% endif %}</div></article>
+{% endfor %}</div>{% else %}<div class="empty"><h3>No users match</h3><p>Try searching another username or changing the role filter.</p></div>{% endif %}
+{% if pages > 1 %}<div class="pages">{% if page > 1 %}<a href="{{ url_for('social.admin',q=search,role=role_filter,page=page-1) }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="{{ url_for('social.admin',q=search,role=role_filter,page=page+1) }}">Next →</a>{% endif %}</div>{% endif %}
+</section>{% endblock %}

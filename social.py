@@ -9,7 +9,7 @@ import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request, send_file, session, url_for
@@ -212,6 +212,8 @@ class DB:
         info["asset_info"] = [{"key":key,"kind":kind,"name":public_names.get(key,key),"size":len(data)}
                               for key,kind,data in uploads]
         with self.transaction(serialize=True) as sql:
+            if not self.local:
+                sql("SET LOCAL statement_timeout = '30s'")
             count = sql("SELECT COUNT(*) AS n FROM projects WHERE username=?",(author["username"],)).fetchone()["n"]
             if count >= PROJECT_LIMIT:
                 raise CapacityError("This maker account has reached the project limit.")
@@ -233,6 +235,7 @@ def setup(app, db, csrf_check, photo_encoder):
     web = Blueprint("social", __name__)
     limits = defaultdict(deque)
     lock = Lock()
+    large_download = BoundedSemaphore(1)
 
     def rate(group, maximum, identity="all"):
         t = time.monotonic()
@@ -420,21 +423,39 @@ def setup(app, db, csrf_check, photo_encoder):
         require_db()
         if not re.fullmatch(r"benchprint-[a-f0-9]{20}",tag) or len(name) > 106:
             abort(404)
-        with db.transaction() as sql:
-            visibility = (" FROM assets a JOIN projects p ON a.project=p.id "
-                          "WHERE p.hidden=0 AND a.project=? AND a.name=? AND (p.is_private=0 OR ?=1)")
-            args = (tag,name,int(is_staff()))
-            size = sql("SELECT a.length" + visibility,args).fetchone()
-            if not size:
-                abort(404)
-            db.reserve_transfer(sql,size["length"])
-            row = sql("SELECT a.kind,a.data" + visibility,args).fetchone()
-            if not row:
-                abort(404)
-        inline = row["kind"] == "image/jpeg"
-        download_name = name if inline else re.sub(r"^model-[0-9]+-","",name)
-        return send_file(io.BytesIO(bytes(row["data"])),mimetype=row["kind"],
-                         download_name=download_name,as_attachment=not inline,max_age=0)
+        held = False
+        response = None
+        try:
+            with db.transaction() as sql:
+                visibility = (" FROM assets a JOIN projects p ON a.project=p.id "
+                              "WHERE p.hidden=0 AND a.project=? AND a.name=? AND (p.is_private=0 OR ?=1)")
+                args = (tag,name,int(is_staff()))
+                size = sql("SELECT a.length" + visibility,args).fetchone()
+                if not size:
+                    abort(404)
+                if size["length"] > 16 * 1024 * 1024:
+                    held = large_download.acquire(blocking=False)
+                    if not held:
+                        abort(429,description="Another large download is in progress. Please try again in a moment.")
+                    if not db.local:
+                        sql("SET LOCAL statement_timeout = '30s'")
+                db.reserve_transfer(sql,size["length"])
+                row = sql("SELECT a.kind,a.data" + visibility,args).fetchone()
+                if not row:
+                    abort(404)
+            inline = row["kind"] == "image/jpeg"
+            download_name = name if inline else re.sub(r"^model-[0-9]+-","",name)
+            response = send_file(io.BytesIO(bytes(row["data"])),mimetype=row["kind"],
+                                 download_name=download_name,as_attachment=not inline,max_age=0)
+            if held:
+                # Keep just one large payload in flight on the small free instance.
+                # Disabling passthrough lets Werkzeug register its close callback.
+                response.direct_passthrough = False
+                response.call_on_close(large_download.release)
+            return response
+        finally:
+            if held and response is None:
+                large_download.release()
 
     @web.post("/projects/<tag>/comments")
     def comment(tag):
@@ -485,21 +506,58 @@ def setup(app, db, csrf_check, photo_encoder):
         if g.member["role"] != "owner":
             abort(403)
         error = None
+        search = request.args.get("q",request.args.get("username","")).strip()[:80]
+        role_filter = request.args.get("role","")
+        if role_filter not in ("owner","admin","member"):
+            role_filter = ""
+        page = max(1, request.args.get("page",1,type=int))
+        changed_username = ""
+        changed_role = ""
         if request.method == "POST":
             csrf_check()
             username = request.form.get("username","").strip().lower()
             role = request.form.get("role","")
             if not USERNAME.fullmatch(username) or role not in ("admin","member"):
-                error = "Enter an existing username and choose a role."
+                error = "Choose an eligible account and a valid role."
             else:
                 with db.transaction() as sql:
                     changed = sql("UPDATE members SET role=? WHERE username=? AND role != 'owner'",(role,username))
                     if changed.rowcount != 1:
                         error = "No eligible member with that username was found."
                 if not error:
-                    return redirect(url_for("social.admin"),code=303)
+                    # When a filter excludes the new role, show the changed user anyway.
+                    focus = search if not role_filter else username
+                    return redirect(url_for("social.admin", q=focus, page=page if not role_filter else 1,
+                                            saved=username, new_role=role),code=303)
+        else:
+            changed_username = request.args.get("saved","").strip().lower()
+            changed_role = request.args.get("new_role","")
+        clauses, args = [], []
+        if search:
+            literal = search.lower().replace("!","!!").replace("%","!%").replace("_","!_")
+            clauses.append("LOWER(username || ' ' || display_name) LIKE ? ESCAPE '!'")
+            args.append("%"+literal+"%")
+        if role_filter:
+            clauses.append("role=?")
+            args.append(role_filter)
+        where = " WHERE "+" AND ".join(clauses) if clauses else ""
+        page_size = 24
         with db.transaction() as sql:
-            admins = [dict(r) for r in sql("SELECT username,display_name FROM members WHERE role='admin' ORDER BY username")]
-        return render_template("admin.html",admins=admins,error=error),400 if error else 200
+            total = sql("SELECT COUNT(*) AS n FROM members").fetchone()["n"]
+            filtered = sql("SELECT COUNT(*) AS n FROM members"+where,args).fetchone()["n"]
+            pages = max(1,(filtered+page_size-1)//page_size)
+            page = min(page,pages)
+            accounts = [dict(r) for r in sql(
+                "SELECT username,display_name,role FROM members"+where+
+                " ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, username LIMIT ? OFFSET ?",
+                (*args,page_size,(page-1)*page_size))]
+            changed_user = None
+            if USERNAME.fullmatch(changed_username) and changed_role in ("admin","member"):
+                saved = sql("SELECT username,role FROM members WHERE username=? AND role=?",
+                            (changed_username,changed_role)).fetchone()
+                changed_user = dict(saved) if saved else None
+        return render_template("admin.html",accounts=accounts,error=error,total=total,
+                               filtered=filtered,search=search,role_filter=role_filter,page=page,pages=pages,
+                               changed_user=changed_user),400 if error else 200
 
     app.register_blueprint(web)
