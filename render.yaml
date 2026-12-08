@@ -9,11 +9,9 @@ services:
     envVars:
       - key: SESSION_SECRET
         generateValue: true
-      - key: CREATOR_CODE
+      - key: DATABASE_URL
         sync: false
-      - key: PROJECT_REPO
+      - key: OWNER_USERNAME
         sync: false
-      - key: GITHUB_STORAGE_TOKEN
+      - key: OWNER_SETUP_CODE
         sync: false
-      - key: PROJECT_BRANCH
-        value: main

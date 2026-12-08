@@ -9,9 +9,10 @@ import time
 from urllib.parse import quote
 
 import requests
-from flask import Flask, abort, redirect, render_template, request, session, url_for
+from flask import Flask, g, abort, redirect, render_template, request, session, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.utils import secure_filename
+import social
 
 APP_NAME = "BenchPrint"
 MARKER = "benchprint-project/v1\n"
@@ -151,35 +152,45 @@ def clean_uploads(files, photos):
         names[asset] = name
         assets.append((asset, "application/octet-stream", data))
     for index, file in enumerate(images, 1):
-        data = file.stream.read(PHOTO_LIMIT + 1)
-        if not data or len(data) > PHOTO_LIMIT:
-            raise ValueError("Each photo must be non-empty and 8 MB or smaller.")
-        try:
-            with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as source:
-                if source.width * source.height > Image.MAX_IMAGE_PIXELS:
-                    raise ValueError("Photo resolution is too high. Resize it and try again.")
-                image = ImageOps.exif_transpose(source).convert("RGB")
-                image.thumbnail((1800, 1800))
-                buf = io.BytesIO()
-                image.save(buf, "JPEG", quality=85, optimize=True)
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-            raise ValueError("Photos must be readable JPG, PNG, or WebP files.") from exc
-        assets.append((f"photo-{index}.jpg", "image/jpeg", buf.getvalue()))
+        assets.append((f"photo-{index}.jpg", "image/jpeg", encode_photo(file)))
     if sum(len(x[2]) for x in assets) > TOTAL_LIMIT:
         raise ValueError("The project must be 40 MB or smaller in total.")
     return names, assets
 
 
+def encode_photo(file, max_side=1800):
+    data = file.stream.read(PHOTO_LIMIT + 1)
+    if not data or len(data) > PHOTO_LIMIT:
+        raise ValueError("Each photo must be non-empty and 8 MB or smaller.")
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as source:
+            if source.width * source.height > Image.MAX_IMAGE_PIXELS:
+                raise ValueError("Photo resolution is too high. Resize it and try again.")
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((max_side, max_side))
+            buf = io.BytesIO()
+            image.save(buf, "JPEG", quality=85, optimize=True)
+            return buf.getvalue()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Photos must be readable JPG, PNG, or WebP files.") from exc
+
+
 def create_app(store=None, config=None):
     app = Flask(__name__)
     app.config.update(SECRET_KEY=os.environ.get("SESSION_SECRET") or secrets.token_hex(32),
-                      CREATOR_CODE=os.environ.get("CREATOR_CODE", ""), MAX_CONTENT_LENGTH=TOTAL_LIMIT + MIB,
+                      CREATOR_CODE=os.environ.get("CREATOR_CODE", ""),
+                      DATABASE_URL=os.environ.get("DATABASE_URL", ""),
+                      OWNER_USERNAME=os.environ.get("OWNER_USERNAME","").strip().lower(),
+                      OWNER_SETUP_CODE=os.environ.get("OWNER_SETUP_CODE",""),
+                      MAX_CONTENT_LENGTH=TOTAL_LIMIT + MIB,
                       MAX_FORM_MEMORY_SIZE=128_000, MAX_FORM_PARTS=40, SESSION_COOKIE_SECURE=True,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_NAME="benchprint")
     app.config.update(config or {})
+    location = app.config["DATABASE_URL"]
+    db = social.DB(location, StoreError) if location else None
     token = os.environ.get("GITHUB_STORAGE_TOKEN", "")
     repo = os.environ.get("PROJECT_REPO", "")
-    store = store or (GitHubStore(repo, token, os.environ.get("PROJECT_BRANCH", "main")) if repo else None)
+    store = db or store or (GitHubStore(repo, token, os.environ.get("PROJECT_BRANCH", "main")) if repo else None)
     publish_ready = bool(store and app.config["CREATOR_CODE"] and len(app.config["CREATOR_CODE"]) >= 16
                          and (token or not isinstance(store, GitHubStore)))
     auth_key = hmac.digest(app.secret_key.encode(), app.config["CREATOR_CODE"].encode(), "sha256").hex()
@@ -187,7 +198,7 @@ def create_app(store=None, config=None):
     publish_lock = threading.Lock()
 
     def creator():
-        return publish_ready and session.get("creator") == auth_key
+        return bool(g.get("member")) if db else publish_ready and session.get("creator") == auth_key
 
     def csrf():
         if "csrf" not in session:
@@ -201,6 +212,8 @@ def create_app(store=None, config=None):
         expected = session.get("csrf")
         if not expected or not hmac.compare_digest(request.form.get("csrf", "").encode(), expected.encode()):
             abort(403)
+
+    social.setup(app, db, check_csrf, encode_photo)
 
     @app.context_processor
     def common():
@@ -226,6 +239,7 @@ def create_app(store=None, config=None):
     def home():
         q = request.args.get("q", "")[:100].strip()
         category = request.args.get("category", "")
+        maker_filter = request.args.get("maker", "")[:24]
         page = request.args.get("page", 1, type=int)
         error = False
         try:
@@ -233,16 +247,18 @@ def create_app(store=None, config=None):
         except StoreError:
             projects, error = [], True
         count = len(projects)
+        if maker_filter:
+            projects = [p for p in projects if p.get("author") == maker_filter]
         if category in CATEGORIES:
             projects = [p for p in projects if p["category"] == category]
         if q:
             projects = [p for p in projects if all(word in " ".join(
-                [p["title"], p["maker"], p["description"], p["category"], p["material"]]
+                [p["title"], p["maker"], p["description"], p["category"], p["material"], p.get("author","")]
                 + [a["name"] for a in p["files"]]).casefold() for word in q.casefold().split())]
         pages = max(1, (len(projects) + 11) // 12)
         page = min(max(1, page), pages)
         return render_template("index.html", projects=projects[(page - 1) * 12:page * 12], q=q,
-                               category=category, count=count, page=page, pages=pages, storage_error=error)
+                               category=category, count=count, page=page, pages=pages, storage_error=error, maker_filter=maker_filter)
 
     @app.get("/projects/<tag>")
     def project(tag):
@@ -254,10 +270,18 @@ def create_app(store=None, config=None):
             abort(503)
         if not item:
             abort(404)
-        return render_template("project.html", p=item)
+        comments = []
+        if db:
+            with db.transaction() as sql:
+                comments = [dict(c) for c in sql("SELECT c.id,c.username,c.body,c.posted,m.display_name FROM comments c "
+                            "JOIN members m ON m.username=c.username WHERE c.project=? AND c.hidden=0 "
+                            "ORDER BY c.posted DESC LIMIT 500",(tag,))]
+        return render_template("project.html", p=item, comments=comments)
 
     @app.route("/creator", methods=["GET", "POST"])
     def login():
+        if db:
+            return redirect(url_for("social.signin"))
         if creator():
             return redirect(url_for("upload"))
         error = None
@@ -304,6 +328,8 @@ def create_app(store=None, config=None):
             fields = {"title": 90, "maker": 50, "description": 3000, "category": 24,
                       "license": 30, "material": 50, "settings": 600}
             p = {k: form.get(k, "").strip() for k in fields}
+            if db:
+                p["maker"] = g.member["display_name"]
             if any(len(p[k]) > limit for k, limit in fields.items()):
                 raise ValueError("One of the project fields is too long.")
             if not p["title"] or not p["maker"] or not p["description"]:
@@ -324,10 +350,15 @@ def create_app(store=None, config=None):
     for code, message in {403: ("Not allowed", "Open the site and sign in before trying again."),
                           404: ("Project not found", "That page isn’t in the library."),
                           413: ("Upload is too large", "Use a total upload size of 40 MB or less."),
+                          429: ("Slow down a bit", "Try again in a few minutes."),
                           503: ("Temporarily unavailable", "Try again in a minute.")}.items():
         def error_handler(_err, code=code, message=message):
-            return render_template("error.html", title=message[0], detail=message[1]), code
+            return render_template("error.html", title=message[0], detail=_err.description if code == 429 and _err.description != "This user has exceeded an allotted request count. Try again later." else message[1]), code
         app.register_error_handler(code, error_handler)
+    @app.errorhandler(StoreError)
+    def storage_failed(_exc):
+        return render_template("error.html",title="Storage is temporarily unavailable",
+                               detail="Please try again in a minute."),503
     return app
 
 

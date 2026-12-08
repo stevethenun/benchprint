@@ -3,6 +3,16 @@
 <link rel="icon" href="{{ url_for('static',filename='mark.svg') }}" type="image/svg+xml"><link rel="stylesheet" href="{{ url_for('static',filename='site.css') }}"></head>
 <body><a class="skip" href="#main">Skip to content</a><header class="top"><div class="wrap nav">
 <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='mark.svg') }}" alt="" width="34" height="34">BENCH<span>PRINT</span></a>
-<nav aria-label="Main"><a href="{{ url_for('home') }}#projects">Projects</a>{% if creator %}<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button type="submit" class="text">Sign out</button></form>{% endif %}<a class="button compact" href="{{ url_for('upload' if creator else 'login') }}">{{ 'New project' if creator else 'Upload' }} <span aria-hidden="true">↗</span></a></nav>
+<nav aria-label="Main"><a href="{{ url_for('home') }}#projects">Projects</a>
+{% if member %}
+<a href="{{ url_for('social.profile',username=member.username) }}">My bench</a>
+{% if member.role == 'owner' %}<a href="{{ url_for('social.admin') }}">Admin</a>{% endif %}
+<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button type="submit" class="text">Sign out</button></form>
+<a class="button compact" href="{{ url_for('upload') }}">New project <span aria-hidden="true">↗</span></a>
+{% elif social_ready %}<a href="{{ url_for('social.signin') }}">Sign in</a><a class="button compact" href="{{ url_for('social.join') }}">Join ↗</a>
+{% else %}
+{% if creator %}<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button type="submit" class="text">Sign out</button></form>{% endif %}
+<a class="button compact" href="{{ url_for('upload' if creator else 'login') }}">{{ 'New project' if creator else 'Upload' }} <span aria-hidden="true">↗</span></a>
+{% endif %}</nav>
 </div></header><main id="main">{% block main %}{% endblock %}</main>
 <footer><div class="wrap foot"><a class="brand" href="{{ url_for('home') }}">BENCH<span>PRINT</span></a><span>Designed on the bench. Made to be printed.</span></div></footer></body></html>

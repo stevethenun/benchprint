@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% import "project_card.html" as cards %}{% block title %}{{ maker.display_name }} · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page"><a class="back" href="{{ url_for('home') }}#projects">← Project feed</a>
+<header class="profile-hero theme-{{ maker.theme }}">
+<div class="identity"><div class="monogram" aria-hidden="true">{{ maker.display_name[:2]|upper }}</div><div><div class="eyebrow">Maker profile{% if maker.role != 'member' %} / {{ maker.role }}{% endif %}</div><h1>{{ maker.display_name }}</h1><p class="byline">@{{ maker.username }} · {{ project_count }} project{{ '' if project_count == 1 else 's' }}</p></div></div>
+{% if maker.bio %}<p class="notes">{{ maker.bio }}</p>{% endif %}
+<div class="profile-tools">
+{% if member and member.username == maker.username %}<a class="button secondary" href="{{ url_for('social.edit') }}">Edit profile & printers ↗</a>{% endif %}
+{% if member and member.role == 'owner' and maker.username != member.username %}<a class="button secondary" href="{{ url_for('social.admin',username=maker.username) }}">Manage role ↗</a>{% endif %}
+</div>
+<div class="eyebrow garage-label">Printer garage / {{ printers|length }} in the shop</div>
+{% if printers %}<div class="garage">{% for p in printers %}<article class="printer-frame theme-{{ p.color }}">
+{% if p.has_photo %}<img loading="lazy" src="{{ url_for('social.printer_photo',key=p.id) }}" alt="{{ p.model }} owner photo">{% else %}<img loading="lazy" src="{{ url_for('static',filename='printer-' + p.illustration + '.svg') }}" alt="Illustration of a {{ p.illustration }} printer">{% endif %}
+<div><b>{{ p.model }}</b>{% if p.nickname %}<small>“{{ p.nickname }}”</small>{% endif %}{% if not p.has_photo %}<small>Stock illustration</small>{% endif %}
+{% if member and member.username == maker.username %}<form action="{{ url_for('social.remove_printer',key=p.id) }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="text" type="submit">Remove printer</button></form>{% endif %}</div></article>{% endfor %}</div>
+{% else %}<p>No printers on this bench yet.</p>{% endif %}
+</header><section class="maker-builds"><div class="section-head"><div><div class="eyebrow">From this bench</div><h2>Projects</h2></div>{% if project_count > 12 %}<a href="{{ url_for('home',maker=maker.username) }}#projects">See all {{ project_count }} →</a>{% endif %}</div>
+{% if projects %}<div class="project-grid">{% for p in projects %}{{ cards.card(p) }}{% endfor %}</div>{% else %}<div class="empty"><h3>No builds posted yet</h3>{% if member and member.username == maker.username %}<a class="button secondary" href="{{ url_for('upload') }}">Post your first build ↗</a>{% endif %}</div>{% endif %}</section></section>
+{% endblock %}

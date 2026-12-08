@@ -1,6 +1,20 @@
 {% extends "base.html" %}{% block title %}{{ p.title }} · BenchPrint{% endblock %}{% block main %}
-<section class="wrap page"><a class="back" href="{{ url_for('home') }}#projects">← All projects</a><div class="eyebrow">{{ p.category }}{% if p.date %} / {{ p.date }}{% endif %}</div><h1>{{ p.title }}</h1><p class="byline">By {{ p.maker }} · {{ p.license }}</p>
+<section class="wrap page"><a class="back" href="{{ url_for('home') }}#projects">← All projects</a><div class="eyebrow">{{ p.category }}{% if p.date %} / {{ p.date }}{% endif %}</div><h1>{{ p.title }}</h1><p class="byline">By {% if p.author %}<a href="{{ url_for('social.profile',username=p.author) }}">{{ p.maker }} (@{{ p.author }})</a>{% else %}{{ p.maker }}{% endif %} · {{ p.license }}</p>
 {% if p.photos %}<div class="photo-grid">{% for photo in p.photos %}<a href="{{ photo.url }}"><img src="{{ photo.url }}" alt="{{ p.title }} build photo {{ loop.index }}" {% if not loop.first %}loading="lazy"{% endif %}></a>{% endfor %}</div>{% endif %}
 <div class="detail-grid"><section class="panel"><div class="eyebrow">The build</div><h2>Project notes</h2><p class="notes">{{ p.description }}</p>{% if p.material or p.settings %}<h3>Print setup</h3>{% if p.material %}<p><strong>Material:</strong> {{ p.material }}</p>{% endif %}{% if p.settings %}<p class="notes">{{ p.settings }}</p>{% endif %}{% endif %}</section>
 <section class="panel"><div class="eyebrow">Ready to slice</div><h2>Project files</h2><ul class="downloads">{% for f in p.files %}<li><a class="download" href="{{ f.url }}"><span><strong>{{ f.name }}</strong><small>{{ (f.size / 1048576)|round(2) }} MB</small></span><b aria-label="Download">↓</b></a></li>{% endfor %}</ul><p class="fine">License: {{ p.license }}. Preview files in your slicer before printing.</p></section></div>
+
+{% if social_ready %}<section class="panel separated" id="comments">
+<div class="eyebrow">Shop talk / {{ comments|length }} comment{{ '' if comments|length == 1 else 's' }}</div><h2>Discussion</h2>
+{% if member %}<form action="{{ url_for('social.comment',tag=p.id) }}" method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf() }}"><label>Add a comment<textarea name="body" maxlength="1200" rows="3" placeholder="Ask about fitment, settings, or how the build turned out." required></textarea></label><button type="submit" class="button">Post comment</button></form>
+{% else %}<p><a href="{{ url_for('social.signin') }}">Sign in</a> to ask a question or share your print notes.</p>{% endif %}
+{% for c in comments %}<article class="comment"><strong><a href="{{ url_for('social.profile',username=c.username) }}">{{ c.display_name }}</a></strong> <span class="fine">{{ c.posted[:10] }}</span><p class="notes">{{ c.body }}</p>
+{% if member and (member.username == c.username or member.role != 'member') %}
+<form action="{{ url_for('social.remove_comment',tag=p.id,key=c.id) }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="text">Remove comment</button></form>{% endif %}
+</article>{% endfor %}
+</section>
+{% if member and (member.username == p.author or member.role != 'member') %}
+<details class="panel separated"><summary>Project controls</summary><form class="stack" action="{{ url_for('social.hide',tag=p.id) }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><p>This takes the project and its file links off the public site.</p><button class="button secondary">Hide from public feed</button></form></details>
+{% endif %}
+{% endif %}
 </section>{% endblock %}

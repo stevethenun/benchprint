@@ -1,15 +1,20 @@
 # BenchPrint
-A mobile-friendly public shelf for 3D printing projects. Browse and download without an account; publishing requires a shared creator code. Upload STL, 3MF, STEP, OBJ, F3D, SCAD, FCStd and ZIP files with build photos, category, print notes and a license. Photos are resized and re-encoded before publication. Model files are downloaded as provided; review them in a slicer.
+The maker bench: public builds and printable downloads, username/password accounts, printer garages, color themes, and project discussion. Files, profiles, and comments are public; password hashes and moderation data stay in the private database.
 
-## Deploy free on Render
-1. Put this source into its own **public** GitHub repository (default branch main). The project files and photos are intentionally public and will live under that repository's GitHub Releases. Do not use this for private files.
-2. [Generate a fine-grained GitHub access token](https://github.com/settings/personal-access-tokens/new) restricted to this one repository, with **Contents: Read and write**. Store it only in Render; never commit it.
-3. In [Render](https://dashboard.render.com/), use **New → Blueprint** and select the repo. The Blueprint uses a free Python web service with no disk or paid database. It generates the session secret. Set `PROJECT_REPO` to `your-github-name/your-repo`, `GITHUB_STORAGE_TOKEN` to that token, and `CREATOR_CODE` to a strong shared code (at least 16 characters; ideally generated). Use **New → Web Service** with the build/start settings in render.yaml if you prefer manual setup.
-4. Open the Render URL. **Upload** signs you in with the creator code. Share the app link publicly and the creator code only with people you want to publish. GitHub's release page is also public; deleting a release there removes the project after the app's short cache period.
+## Activate on Render
+The free web service can run read-only without credentials. Accounts and uploads require a persistent private PostgreSQL database. Use a fresh database dedicated to BenchPrint. A free hosted PostgreSQL plan such as [Neon Free](https://neon.com/pricing) is suitable for a small launch. Render's free PostgreSQL instances expire, so don't use them for a lasting community.
 
-Render's free service can take a minute to wake up. Free quotas are shared within a Render workspace. Releases keep the project files out of the app's ephemeral filesystem and downloads are served by GitHub. Individual models: 20 MB each; photo inputs: 8 MB each; total: 40 MB per project; up to eight models and four photos.
+In **Render → BenchPrint → Environment**, set:
+- `DATABASE_URL`: the PostgreSQL connection string from the database provider. Use a direct, TLS-enabled connection; only the initial schema setup requires table creation privileges. Keep this string in Render, not GitHub or chat.
+- `SESSION_SECRET`: a long, random value; keep the existing value if this app is already deployed.
+- `OWNER_USERNAME`: the account name reserved for the owner (3–24 letters, numbers, or underscores, beginning with a letter or number).
+- `OWNER_SETUP_CODE`: a temporary, randomly generated passphrase of 24+ characters. Use it once at `/owner-setup` to choose the owner password. The setup URL closes after the account is claimed. Remove the setup code from Render after claiming the account.
 
-## Run locally
+Use **Admin** to promote or demote existing accounts. Admins can moderate projects and comments, but cannot grant admin or owner access. At this stage there is no email collection or self-service password reset; save the password in a password manager. Public signup opens after the owner is set up.
+
+The free starter database is capped by the app at 400 MiB of stored attachments and 1 GB of monthly served attachments to help protect usage quotas. The Render workspace shares outbound-bandwidth and compute allowances across apps; the app cap is not an account-wide billing cap. For a large catalog, move binary files to dedicated object storage before lifting those limits. Projects can currently be hidden, not permanently purged via the app.
+
+## Development
 ```sh
 python -m venv .venv
 . .venv/bin/activate
@@ -17,4 +22,4 @@ pip install -r requirements.txt
 python -m unittest -v
 flask --app app run
 ```
-With no credentials configured, the gallery runs in read-only mode. The tests exercise the complete upload flow with fake storage and make no external writes. Use HTTPS for real creator sessions. If configuring a non-Blueprint deployment set a stable random SESSION_SECRET.
+The test suite uses a local fixture by default. To test the production PostgreSQL path, point `BENCHPRINT_TEST_DATABASE` to an **empty disposable test database**. Never use a live BenchPrint database with the test suite.

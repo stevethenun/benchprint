@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Profile settings · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page narrow"><a class="back" href="{{ url_for('social.profile',username=member.username) }}">← My profile</a><div class="eyebrow">Profile settings</div><h1>Make it yours.</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="panel stack" method="post" action="{{ url_for('social.edit') }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<label>Display name<input name="display_name" maxlength="50" value="{{ member.display_name }}" required></label>
+<label>About your bench<textarea name="bio" rows="4" maxlength="700">{{ member.bio }}</textarea></label>
+<fieldset class="swatches"><legend>Profile theme</legend>{% for theme in themes %}<label class="theme-{{ theme }}"><input type="radio" name="theme" value="{{ theme }}"{% if theme == member.theme %} checked{% endif %}> {{ theme|replace('-', ' ')|title }}</label>{% endfor %}</fieldset>
+<button type="submit" class="button">Save profile</button></form>
+<form class="panel stack separated" method="post" action="{{ url_for('social.add_printer') }}" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf() }}"><div><div class="eyebrow">The garage</div><h2>Add a printer</h2></div>
+<div class="field-row"><label>Printer model<select name="model">{% for model in printer_models %}<option>{{ model }}</option>{% endfor %}</select></label><label>Other printer model <small>if you picked Other</small><input name="printer_label" maxlength="64"></label></div>
+<div class="field-row"><label>Nickname <small>optional</small><input name="nickname" maxlength="34"></label><label>Frame color<select name="color">{% for theme in themes %}<option value="{{ theme }}">{{ theme|replace('-', ' ')|title }}</option>{% endfor %}</select></label></div>
+<label class="picker">Use your own photo <small>optional</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG or WebP, up to 8 MB. If you leave it blank, we’ll use a matching printer-style illustration.</small></label>
+<button type="submit" class="button">Add to garage ↗</button></form></section>{% endblock %}
