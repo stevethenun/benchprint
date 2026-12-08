@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Project photos · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page narrow">
+<a class="back" href="{{ url_for('project',tag=p.id) }}#project-photos">← Back to project</a>
+<div class="eyebrow">{{ 'Private project' if p.is_private else 'Public project' }}</div><h1>Manage photos.</h1>
+<p>{{ p.title }} · {{ p.photos|length }} of 4 photos. Your existing model files won’t change.</p>
+{% if p.photos %}<div class="panel"><div class="eyebrow">Current cover</div><img class="current-cover" src="{{ p.photos[0].url }}" alt="Current cover for {{ p.title }}"></div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="panel stack separated">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="cover" value="{{ p.photos[0].key if p.photos else '' }}">
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if p.photos %}
+<label>What to update<select name="action" required>{% if p.photos|length < 4 %}<option value="add">Add another build photo</option>{% endif %}<option value="replace">Replace the cover photo</option></select></label>
+<p class="fine">Replacing the cover removes the current cover but keeps your other photos.</p>
+{% else %}<input type="hidden" name="action" value="add"><p>The first photo becomes your project’s cover.</p>{% endif %}
+<label class="picker">Choose one photo<input type="file" name="photo" required accept="image/jpeg,image/png,image/webp"><small>JPG, PNG or WebP · up to {{ upload_limits.photo }} MB. If your iPhone saved it as HEIC, export it as JPG first.</small></label>
+<label class="check"><input type="checkbox" name="permission" value="yes" required>I have permission to share this photo {{ 'with the owner and admins' if p.is_private else 'publicly' }}.</label>
+<button class="button" type="submit">Save photo ↗</button>
+</form></section>
+{% endblock %}

@@ -193,7 +193,7 @@ class DB:
         for a in p.pop("asset_info"):
             local = url_for("social.asset", tag=row["id"], name=a["key"])
             if a["kind"] == "image/jpeg":
-                photos.append({"url":local, "name":a["name"]})
+                photos.append({"url":local, "name":a["name"], "key":a["key"]})
             else:
                 files.append({"url":local, "name":a["name"], "size":a["size"]})
         return {**p,"id":row["id"],"author":row["username"],"date":row["published"][:10],
@@ -224,6 +224,47 @@ class DB:
                 sql("INSERT INTO assets(project,name,kind,length,data) VALUES(?,?,?,?,?)",
                     (tag,key,kind,len(data),data))
         return tag
+
+
+    def put_project_photo(self, tag, username, photo, action, expected_cover):
+        """Atomically add/replace a photo without touching model files."""
+        with self.transaction(serialize=True) as sql:
+            item = sql("SELECT username,info,is_private FROM projects WHERE id=? AND hidden=0",(tag,)).fetchone()
+            member = sql("SELECT username,role FROM members WHERE username=?",(username,)).fetchone()
+            if not item or not can_manage_photos(member,item["username"],item["is_private"]):
+                abort(404)
+            info = json.loads(item["info"])
+            assets = info["asset_info"]
+            indices = [idx for idx,a in enumerate(assets) if a["kind"] == "image/jpeg"]
+            old = None
+            if action == "replace":
+                if not indices or not hmac.compare_digest(assets[indices[0]]["key"].encode(),expected_cover.encode()):
+                    raise CapacityError("The cover changed. Reload the photo page before replacing it.")
+                old = assets[indices[0]]
+            elif action == "add":
+                if len(indices) >= 4:
+                    raise CapacityError("This project already has four photos. Replace the cover instead.")
+            else:
+                raise ValueError("Choose whether to add a photo or replace the cover.")
+            self.capacity(sql, max(0,len(photo)-(old["size"] if old else 0)))
+            key = "photo-" + secrets.token_hex(10) + ".jpg"
+            manifest_item = {"key":key,"kind":"image/jpeg","name":"Build photo","size":len(photo)}
+            sql("INSERT INTO assets(project,name,kind,length,data) VALUES(?,?,?,?,?)",
+                (tag,key,"image/jpeg",len(photo),photo))
+            if old:
+                assets[indices[0]] = manifest_item
+                sql("DELETE FROM assets WHERE project=? AND name=?",(tag,old["key"]))
+            else:
+                assets.append(manifest_item)
+            sql("UPDATE projects SET info=? WHERE id=?",(json.dumps(info),tag))
+
+
+def can_manage_photos(member, author, private):
+    if not member:
+        return False
+    if private and member["role"] not in ("owner","admin"):
+        return False
+    return member["role"] == "owner" or member["username"] == author
 
 
 def is_staff():
@@ -456,6 +497,38 @@ def setup(app, db, csrf_check, photo_encoder):
         finally:
             if held and response is None:
                 large_download.release()
+
+    @web.route("/projects/<tag>/photos", methods=["GET","POST"])
+    def project_photos(tag):
+        if not db or not g.member or not re.fullmatch(r"benchprint-[a-f0-9]{20}",tag):
+            abort(404)
+        project = db.get(tag,allow_private=is_staff())
+        if not project or not can_manage_photos(g.member,project["author"],project["is_private"]):
+            abort(404)
+        error = None
+        status = 200
+        if request.method == "POST":
+            request.max_content_length = (8 + 1) * 1024 * 1024
+            csrf_check()
+            username = g.member["username"]
+            rate("project_photo",12,username)
+            try:
+                incoming = request.files.getlist("photo")
+                if len(incoming) != 1 or not incoming[0].filename:
+                    raise ValueError("Choose one JPG, PNG, or WebP photo.")
+                if request.form.get("permission") != "yes":
+                    raise ValueError("Confirm you have permission to share this photo with the project’s audience.")
+                action = request.form.get("action","")
+                cover = request.form.get("cover","")[:64]
+                photo = photo_encoder(incoming[0])
+                db.put_project_photo(tag,username,photo,action,cover)
+                return redirect(url_for("project",tag=tag,photo="saved")+"#project-photos",code=303)
+            except ValueError as exc:
+                project = db.get(tag,allow_private=is_staff())
+                if not project:
+                    abort(404)
+                error, status = str(exc),400
+        return render_template("project_photos.html",p=project,error=error),status
 
     @web.post("/projects/<tag>/comments")
     def comment(tag):

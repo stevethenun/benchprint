@@ -281,7 +281,9 @@ def create_app(store=None, config=None):
                 comments = [dict(c) for c in sql("SELECT c.id,c.username,c.body,c.posted,m.display_name FROM comments c "
                             "JOIN members m ON m.username=c.username WHERE c.project=? AND c.hidden=0 "
                             "ORDER BY c.posted DESC LIMIT 500",(tag,))]
-        return render_template("project.html", p=item, comments=comments)
+        edit_photos = bool(db and social.can_manage_photos(g.get("member"),item.get("author"),item.get("is_private")))
+        return render_template("project.html", p=item, comments=comments, edit_photos=edit_photos,
+                               photo_saved=edit_photos and request.args.get("photo") == "saved")
 
     @app.route("/creator", methods=["GET", "POST"])
     def login():
@@ -363,6 +365,9 @@ def create_app(store=None, config=None):
                           429: ("Slow down a bit", "Try again in a few minutes."),
                           503: ("Temporarily unavailable", "Try again in a minute.")}.items():
         def error_handler(_err, code=code, message=message):
+            if code == 413 and request.endpoint == "social.project_photos":
+                return render_template("error.html", title="Photo is too large",
+                                       detail=f"Choose one JPG, PNG or WebP photo no larger than {PHOTO_LIMIT // MIB} MB."),413
             return render_template("error.html", title=message[0], detail=_err.description if code == 429 and _err.description != "This user has exceeded an allotted request count. Try again later." else message[1]), code
         app.register_error_handler(code, error_handler)
     @app.errorhandler(StoreError)
