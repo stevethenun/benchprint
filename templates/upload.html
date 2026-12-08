@@ -1,5 +1,7 @@
-{% extends "base.html" %}{% block title %}New project · BenchPrint{% endblock %}{% block main %}
-<section class="wrap page narrow"><a class="back" href="{{ url_for('home') }}">← Project shelf</a><div class="eyebrow">Maker workspace</div><h1>Share a build.</h1><p>Photos, files, and the print notes you wish every model came with.</p>
+{% extends "base.html" %}{% block title %}{{ 'New private project' if is_private else 'New project' }} · BenchPrint{% endblock %}{% block main %}
+<section class="wrap page narrow">
+{% if is_private %}<a class="back" href="{{ url_for('social.workbench') }}">← Private workspace</a><div class="eyebrow">Owner &amp; admins only</div><h1>New private project.</h1><p>This project, its photos, and its files are only accessible to signed-in staff. Use this for work you have permission to share with them.</p>
+{% else %}<a class="back" href="{{ url_for('home') }}">← Project shelf</a><div class="eyebrow">Maker workspace</div><h1>Share a build.</h1><p>Photos, files, and the print notes you wish every model came with.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="panel stack"><input type="hidden" name="csrf" value="{{ csrf() }}">
 {% if error %}<p class="error" role="alert">{{ error }} You may need to reselect your files.</p>{% endif %}
 <div class="field-row"><label>Project name<input name="title" maxlength="90" value="{{ form.get('title','') }}" required placeholder="e.g. TRX-4 trail toolbox"></label>{% if member %}<label>Posting as<input value="@{{ member.username }}" readonly></label>{% else %}<label>Maker name<input name="maker" maxlength="50" value="{{ form.get('maker','') }}" required placeholder="Name or handle"></label>{% endif %}</div>
@@ -9,6 +11,6 @@
 <label>Print settings <small>optional</small><textarea name="settings" rows="3" maxlength="600" placeholder="e.g. 0.2 mm, 4 walls, no supports">{{ form.get('settings','') }}</textarea></label>
 <label class="picker">Model files<input type="file" name="models" multiple required accept=".stl,.3mf,.step,.stp,.obj,.f3d,.scad,.zip,.fcstd"><small>1–8 files. 20 MB each, 40 MB total per project. STL, 3MF, STEP, OBJ, F3D, SCAD, FCStd or ZIP.</small></label>
 <label class="picker">Build photos <small>optional</small><input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp"><small>Up to 4 JPG, PNG or WebP photos, 8 MB each. The first becomes the cover. For an iPhone HEIC photo, export it as JPG first.</small></label>
-<label class="check"><input type="checkbox" name="public" value="yes" required{% if form.get('public') %} checked{% endif %}>I have permission to publish these files and photos. Anyone can view and download them.</label>
-<button type="submit" class="button">Publish project ↗</button>
+<label class="check"><input type="checkbox" name="public" value="yes" required{% if form.get('public') %} checked{% endif %}>{% if is_private %}I have permission to share these files and photos with BenchPrint’s owner and admins.{% else %}I have permission to publish these files and photos. Anyone can view and download them.{% endif %}</label>
+<button type="submit" class="button">{{ "Save private project ↗" if is_private else "Publish project ↗" }}</button>
 </form></section>{% endblock %}

@@ -24,3 +24,6 @@ python -m unittest -v
 flask --app app run
 ```
 The test suite uses a local fixture by default. To test the production PostgreSQL path, point `BENCHPRINT_TEST_DATABASE` to an **empty disposable test database**. Never use a live BenchPrint database with the test suite.
+
+## Private workspace
+Signed-in owners and admins have a **Private workspace → New private project** route. Private projects stay out of the public feed, search, and all public profiles. Their pages, photos, models, and discussion require a current owner/admin role, including when someone has a direct URL. Public uploads are unchanged. Private access does not change any upload's license: only add materials you may share with the staff audience.

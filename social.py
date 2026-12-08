@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS printers (
 );
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES members(username),
-  info TEXT NOT NULL, published TEXT NOT NULL, hidden INT NOT NULL DEFAULT 0
+  info TEXT NOT NULL, published TEXT NOT NULL, hidden INT NOT NULL DEFAULT 0,
+  is_private INT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS projects_by_member ON projects(username, published);
 CREATE TABLE IF NOT EXISTS assets (
@@ -112,6 +113,11 @@ class DB:
                             for sql in SCHEMA.split(";"):
                                 if sql.strip():
                                     c.execute(sql)
+                            if self.local:
+                                if not any(col["name"] == "is_private" for col in c.execute("PRAGMA table_info(projects)")):
+                                    c.execute("ALTER TABLE projects ADD COLUMN is_private INT NOT NULL DEFAULT 0")
+                            else:
+                                c.execute("ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_private INT NOT NULL DEFAULT 0")
                         self.started = True
             # psycopg closes connections on leaving 'with c', unlike sqlite.
             if not self.local and c.closed:
@@ -163,21 +169,22 @@ class DB:
                     (secrets.token_hex(10),username,"Creality K2 Combo","","blue-green","k2-combo"))
             return created
 
-    def list(self, member=None, offset=0, limit=None):
+    def list(self, member=None, offset=0, limit=None, *, private_only=False):
         with self.transaction() as sql:
-            terms, values = "WHERE hidden=0", ()
+            terms, values = "WHERE hidden=0 AND is_private=?", (int(private_only),)
             if member is not None:
                 terms += " AND username=?"
                 values += (member,)
             paging = " LIMIT ? OFFSET ?" if limit is not None else ""
             if limit is not None:
                 values += (limit, offset)
-            return [self.record(row) for row in sql("SELECT id,username,info,published FROM projects "
+            return [self.record(row) for row in sql("SELECT id,username,info,published,is_private FROM projects "
                     + terms + " ORDER BY published DESC" + paging, values)]
 
-    def get(self, tag):
+    def get(self, tag, *, allow_private=False):
         with self.transaction() as sql:
-            row = sql("SELECT id,username,info,published FROM projects WHERE id=? AND hidden=0",(tag,)).fetchone()
+            row = sql("SELECT id,username,info,published,is_private FROM projects "
+                      "WHERE id=? AND hidden=0 AND (is_private=0 OR ?=1)",(tag,int(allow_private))).fetchone()
             return self.record(row) if row else None
 
     def record(self, row):
@@ -190,12 +197,14 @@ class DB:
             else:
                 files.append({"url":local, "name":a["name"], "size":a["size"]})
         return {**p,"id":row["id"],"author":row["username"],"date":row["published"][:10],
-                "photos":photos,"files":files}
+                "photos":photos,"files":files,"is_private":bool(row["is_private"])}
 
-    def publish(self, metadata, uploads):
+    def publish(self, metadata, uploads, *, private=False):
         author = g.member
         if not author:
             raise CapacityError("Sign in to publish a project.")
+        if private and not is_staff():
+            abort(403)
         tag = "benchprint-" + secrets.token_hex(10)
         public_names = metadata["files"]
         info = {k:v for k,v in metadata.items() if k != "files"}
@@ -207,12 +216,17 @@ class DB:
             if count >= PROJECT_LIMIT:
                 raise CapacityError("This maker account has reached the project limit.")
             self.capacity(sql, sum(len(data) for _,_,data in uploads))
-            sql("INSERT INTO projects(id,username,info,published) VALUES(?,?,?,?)",
-                (tag,author["username"],json.dumps(info),now()))
+            sql("INSERT INTO projects(id,username,info,published,is_private) VALUES(?,?,?,?,?)",
+                (tag,author["username"],json.dumps(info),now(),int(private)))
             for key,kind,data in uploads:
                 sql("INSERT INTO assets(project,name,kind,length,data) VALUES(?,?,?,?,?)",
                     (tag,key,kind,len(data),data))
         return tag
+
+
+def is_staff():
+    member = g.get("member")
+    return bool(member and member["role"] in ("owner", "admin"))
 
 
 def setup(app, db, csrf_check, photo_encoder):
@@ -242,7 +256,7 @@ def setup(app, db, csrf_check, photo_encoder):
 
     @app.context_processor
     def social_context():
-        return {"member":g.get("member"),"social_ready":bool(db),"themes":THEMES,"printer_models":PRINTERS}
+        return {"member":g.get("member"),"social_ready":bool(db),"staff_access":is_staff(),"themes":THEMES,"printer_models":PRINTERS}
 
     def require_db():
         if not db:
@@ -254,8 +268,11 @@ def setup(app, db, csrf_check, photo_encoder):
             abort(403)
         return g.member["username"]
 
-    def staff():
-        return g.member and g.member["role"] in ("owner","admin")
+    @web.get("/workbench")
+    def workbench():
+        if not db or not is_staff():
+            abort(404)
+        return render_template("workbench.html", projects=db.list(private_only=True))
 
     @web.route("/join", methods=["GET","POST"])
     @web.route("/owner-setup", endpoint="owner_setup", methods=["GET","POST"])
@@ -326,7 +343,7 @@ def setup(app, db, csrf_check, photo_encoder):
         with db.transaction() as sql:
             printers = [dict(r) for r in sql("SELECT p.*, CASE WHEN pp.printer IS NULL THEN 0 ELSE 1 END AS has_photo "
                         "FROM printers p LEFT JOIN printer_pics pp ON p.id=pp.printer WHERE p.username=? ORDER BY p.id",(username,))]
-            num = sql("SELECT COUNT(*) AS n FROM projects WHERE username=? AND hidden=0",(username,)).fetchone()["n"]
+            num = sql("SELECT COUNT(*) AS n FROM projects WHERE username=? AND hidden=0 AND is_private=0",(username,)).fetchone()["n"]
         return render_template("profile.html",maker=maker,printers=printers,
                                projects=db.list(member=username,limit=12),project_count=num)
 
@@ -405,18 +422,19 @@ def setup(app, db, csrf_check, photo_encoder):
             abort(404)
         with db.transaction() as sql:
             visibility = (" FROM assets a JOIN projects p ON a.project=p.id "
-                          "WHERE p.hidden=0 AND a.project=? AND a.name=?")
-            size = sql("SELECT a.length" + visibility,(tag,name)).fetchone()
+                          "WHERE p.hidden=0 AND a.project=? AND a.name=? AND (p.is_private=0 OR ?=1)")
+            args = (tag,name,int(is_staff()))
+            size = sql("SELECT a.length" + visibility,args).fetchone()
             if not size:
                 abort(404)
             db.reserve_transfer(sql,size["length"])
-            row = sql("SELECT a.kind,a.data" + visibility,(tag,name)).fetchone()
+            row = sql("SELECT a.kind,a.data" + visibility,args).fetchone()
             if not row:
                 abort(404)
         inline = row["kind"] == "image/jpeg"
         download_name = name if inline else re.sub(r"^model-[0-9]+-","",name)
         return send_file(io.BytesIO(bytes(row["data"])),mimetype=row["kind"],
-                         download_name=download_name,as_attachment=not inline,max_age=300)
+                         download_name=download_name,as_attachment=not inline,max_age=0)
 
     @web.post("/projects/<tag>/comments")
     def comment(tag):
@@ -427,7 +445,8 @@ def setup(app, db, csrf_check, photo_encoder):
         if not 1 <= len(body) <= 1200:
             abort(400)
         with db.transaction(serialize=True) as sql:
-            if not sql("SELECT id FROM projects WHERE id=? AND hidden=0",(tag,)).fetchone():
+            if not sql("SELECT id FROM projects WHERE id=? AND hidden=0 AND (is_private=0 OR ?=1)",
+                       (tag,int(is_staff()))).fetchone():
                 abort(404)
             if sql("SELECT COUNT(*) AS n FROM comments WHERE project=?",(tag,)).fetchone()["n"] >= 500:
                 abort(429)
@@ -440,7 +459,10 @@ def setup(app, db, csrf_check, photo_encoder):
         username=logged_in()
         csrf_check()
         with db.transaction() as sql:
-            if staff():
+            if not sql("SELECT 1 FROM projects WHERE id=? AND hidden=0 AND (is_private=0 OR ?=1)",
+                       (tag,int(is_staff()))).fetchone():
+                abort(404)
+            if is_staff():
                 sql("UPDATE comments SET hidden=1 WHERE project=? AND id=?",(tag,key))
             else:
                 sql("UPDATE comments SET hidden=1 WHERE project=? AND id=? AND username=?",(tag,key,username))
@@ -451,11 +473,11 @@ def setup(app, db, csrf_check, photo_encoder):
         username = logged_in()
         csrf_check()
         with db.transaction() as sql:
-            if staff():
-                sql("UPDATE projects SET hidden=1 WHERE id=?",(tag,))
-            else:
-                sql("UPDATE projects SET hidden=1 WHERE id=? AND username=?",(tag,username))
-        return redirect(url_for("home"),code=303)
+            row = sql("SELECT username,is_private FROM projects WHERE id=? AND hidden=0",(tag,)).fetchone()
+            if not row or (not is_staff() and (row["is_private"] or row["username"] != username)):
+                abort(404)
+            sql("UPDATE projects SET hidden=1 WHERE id=?",(tag,))
+        return redirect(url_for("social.workbench" if row["is_private"] else "home"),code=303)
 
     @web.route("/admin", methods=["GET","POST"])
     def admin():

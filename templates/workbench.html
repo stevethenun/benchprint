@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% import "project_card.html" as cards %}
+{% block title %}Private workspace · BenchPrint{% endblock %}
+{% block main %}
+<section class="wrap page">
+<a class="back" href="{{ url_for('home') }}#projects">← Public projects</a>
+<div class="eyebrow">Owner &amp; admins only</div><h1>Private workspace.</h1>
+<p>Keep prototypes, notes, and files you have permission to share with your BenchPrint admins off the public project feed.</p>
+<a class="button" href="{{ url_for('upload_private') }}">New private project ↗</a>
+<section class="maker-builds">
+<div class="section-head"><div><div class="eyebrow">Staff projects</div><h2>Private builds</h2></div><div class="counter">{{ projects|length }} PRIVATE</div></div>
+{% if projects %}<div class="project-grid">{% for p in projects %}{{ cards.card(p) }}{% endfor %}</div>
+{% else %}<div class="empty"><h3>No private projects yet</h3><p>Start with a prototype or a project that isn’t ready for the public shelf.</p></div>{% endif %}
+</section>
+</section>
+{% endblock %}

@@ -228,8 +228,10 @@ def create_app(store=None, config=None):
         response.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' https://github.com "
             "https://*.githubusercontent.com; style-src 'self'; script-src 'self'; base-uri 'none'; "
             "form-action 'self'; frame-ancestors 'none'; object-src 'none'")
-        if response.mimetype == "text/html":
-            response.headers["Cache-Control"] = "no-store"
+        if response.mimetype == "text/html" or request.path.startswith(("/file/", "/workbench")):
+            response.headers["Cache-Control"] = "private, no-store"
+        if request.path.startswith(("/file/", "/projects/", "/workbench")):
+            response.vary.add("Cookie")
         return response
 
     @app.get("/health")
@@ -266,7 +268,7 @@ def create_app(store=None, config=None):
         if not store or not TAG_RE.fullmatch(tag):
             abort(404)
         try:
-            item = store.get(tag)
+            item = db.get(tag, allow_private=social.is_staff()) if db else store.get(tag)
         except StoreError:
             abort(503)
         if not item:
@@ -311,13 +313,17 @@ def create_app(store=None, config=None):
         return redirect(url_for("home"), code=303)
 
     @app.route("/upload", methods=["GET", "POST"])
+    @app.route("/workbench/new", endpoint="upload_private", methods=["GET", "POST"])
     def upload():
+        is_private = request.endpoint == "upload_private"
+        if is_private and (not db or not social.is_staff()):
+            abort(404)
         if not creator():
             if request.method == "POST":
                 abort(403)
             return redirect(url_for("login"))
         if request.method == "GET":
-            return render_template("upload.html", form={})
+            return render_template("upload.html", form={}, is_private=is_private)
         if request.headers.get("Sec-Fetch-Site") == "cross-site":
             abort(403)
         if not publish_lock.acquire(blocking=False):
@@ -338,13 +344,14 @@ def create_app(store=None, config=None):
             if p["category"] not in CATEGORIES or p["license"] not in LICENSES:
                 raise ValueError("Choose a category and license.")
             if form.get("public") != "yes":
-                raise ValueError("Confirm you have permission to share these files publicly.")
+                raise ValueError("Confirm you have permission to share these files with your selected audience.")
             p["files"], assets = clean_uploads(request.files.getlist("models"), request.files.getlist("photos"))
-            return redirect(url_for("project", tag=store.publish(p, assets)), code=303)
+            tag = db.publish(p, assets, private=is_private) if db else store.publish(p, assets)
+            return redirect(url_for("project", tag=tag), code=303)
         except ValueError as exc:
-            return render_template("upload.html", form=request.form, error=str(exc)), 400
+            return render_template("upload.html", form=request.form, is_private=is_private, error=str(exc)), 400
         except StoreError:
-            return render_template("upload.html", form=request.form, error="Storage didn’t confirm the upload. Check the gallery before trying again."), 503
+            return render_template("upload.html", form=request.form, is_private=is_private, error="Storage didn’t confirm the upload. Check the gallery before trying again."), 503
         finally:
             publish_lock.release()
 
